@@ -35,6 +35,12 @@ pub fn signal_receiver() -> broadcast::Receiver<Vec<i32>> {
     SENDER.lock().unwrap().subscribe()
 }
 
+/// YC: ends these incoming sessions the way the web console does, so the peer does not retry.
+#[cfg(not(any(target_os = "ios")))]
+pub fn end_sessions(conns: Vec<i32>) {
+    SENDER.lock().unwrap().send(conns).ok();
+}
+
 #[cfg(not(any(target_os = "ios")))]
 fn start_hbbs_sync() -> broadcast::Sender<Vec<i32>> {
     let (tx, _rx) = broadcast::channel::<Vec<i32>>(16);

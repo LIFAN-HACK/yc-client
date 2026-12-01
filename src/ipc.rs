@@ -517,6 +517,9 @@ pub enum Data {
     SocksWs(Option<Box<(Option<config::Socks5Server>, String)>>),
     #[cfg(target_os = "macos")]
     HasNoActiveConns(Option<bool>),
+    /// YC: main window -> server: end every incoming session, leaving the service running.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    YcEndSessions,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Whiteboard((String, crate::whiteboard::CustomEvent)),
     ControlPermissionsRemoteModify(Option<bool>),
@@ -1209,6 +1212,10 @@ async fn handle(data: Data, stream: &mut Connection) {
                     ))
                     .await
             );
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Data::YcEndSessions => {
+            crate::hbbs_http::sync::end_sessions(crate::Connection::alive_conns());
         }
         #[cfg(target_os = "macos")]
         Data::HasNoActiveConns(None) => {
