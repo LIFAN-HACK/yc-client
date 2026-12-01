@@ -6686,6 +6686,9 @@ fn start_wakelock_thread() -> std::sync::mpsc::Sender<(usize, usize)> {
         loop {
             match rx.recv() {
                 Ok((conn_count, remote_count)) => {
+                    // YC: keep this computer's own speakers quiet while it is being controlled.
+                    #[cfg(any(target_os = "windows", target_os = "macos"))]
+                    crate::yc_quiet::on_sessions_changed(remote_count);
                     let keep_awake = config::Config::get_bool_option(
                         keys::OPTION_KEEP_AWAKE_DURING_INCOMING_SESSIONS,
                     );

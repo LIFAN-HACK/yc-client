@@ -32,6 +32,7 @@ pub mod ui;
 pub(crate) mod update_metadata;
 pub(crate) mod update_hash;
 mod yc_update;
+mod yc_quiet;
 #[cfg(target_os = "macos")]
 mod manual_update;
 mod version;

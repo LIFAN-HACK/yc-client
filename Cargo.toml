@@ -1,6 +1,6 @@
 [package]
 name = "rustdesk"
-version = "1.5.4"
+version = "1.5.5"
 authors = ["rustdesk <info@rustdesk.com>"]
 edition = "2021"
 build= "build.rs"
@@ -125,6 +125,13 @@ winapi = { version = "0.3", features = [
     "cfgmgr32",
     "ioapiset",
     "winspool",
+    # YC: the default output device's mute switch (src/yc_quiet.rs)
+    "combaseapi",
+    "objbase",
+    "mmdeviceapi",
+    "endpointvolume",
+    "winerror",
+    "minwindef",
 ] }
 windows = { version = "0.61", features = [
     "Wdk_Foundation",

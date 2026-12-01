@@ -317,6 +317,9 @@ impl RendezvousMediator {
             }
         }
         crate::hbbs_http::sync::start();
+        // YC: give the speakers back if an earlier run ended while a session held them quiet.
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        std::thread::spawn(crate::yc_quiet::recover);
         #[cfg(target_os = "windows")]
         if crate::platform::is_installed() && crate::is_server() {
             crate::updater::start_auto_update();
