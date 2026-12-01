@@ -176,6 +176,11 @@ macro_rules! serde_field_string {
     };
 }
 
+// YC: per-device mark saying which generation of default view settings the device was
+// saved with; see `PeerConfig::load`.
+const YC_DEFAULTS_MARK: &str = "yc-defaults";
+const YC_DEFAULTS_VERSION: &str = "2";
+
 macro_rules! serde_field_bool {
     ($struct_name: ident, $field_name: literal, $func: ident, $default: literal) => {
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1810,6 +1815,22 @@ impl PeerConfig {
                 if store {
                     config.store_(id);
                 }
+                // YC: devices saved by builds before 1.5.5 still carry the old defaults (1:1 view,
+                // the lowest picture level, 30 fps). Move each one to the current defaults once.
+                // The mark is written with the device's next save; choices made after it are kept.
+                if config.options.get(YC_DEFAULTS_MARK).map(|v| v.as_str())
+                    != Some(YC_DEFAULTS_VERSION)
+                {
+                    config.view_style = "adaptive".to_owned();
+                    config.image_quality = "custom".to_owned();
+                    config.custom_image_quality = vec![180];
+                    config
+                        .options
+                        .insert(keys::OPTION_CUSTOM_FPS.to_owned(), "60".to_owned());
+                    config
+                        .options
+                        .insert(YC_DEFAULTS_MARK.to_owned(), YC_DEFAULTS_VERSION.to_owned());
+                }
                 // Credentials must not reach general-purpose peer settings or UI data.
                 config.trusted_device_v2.clear();
                 config
@@ -2117,6 +2138,8 @@ impl PeerConfig {
         .map(|key| {
             mp.insert(key.to_owned(), UserDefaultConfig::read(key));
         });
+        // YC: a device first seen by this build already has the current defaults.
+        mp.insert(YC_DEFAULTS_MARK.to_owned(), YC_DEFAULTS_VERSION.to_owned());
         mp
     }
 
