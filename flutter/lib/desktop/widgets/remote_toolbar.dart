@@ -723,6 +723,26 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       if (hide.value) {
         return const SizedBox.shrink();
       }
+      // YC: full screen swaps the toolbar for a small ball at the top-right edge that opens
+      // the same control centre (退出全屏幕 and 退出远控 included), as UU does.
+      if (isDesktop && stateGlobal.fullscreen.isTrue) {
+        return Stack(fit: StackFit.expand, children: [
+          Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12, right: 12),
+              child: Theme(
+                data: themeData(),
+                child: _ControlCenter(
+                    ffi: widget.ffi,
+                    ball: true,
+                    children: _controlCenterItems(
+                        widget.id, widget.ffi, widget.state, _setFullscreen)),
+              ),
+            ),
+          ),
+        ]);
+      }
       final edge = _edge.value;
       final isHorizontal = _isHorizontalEdge(edge);
 
@@ -1829,8 +1849,133 @@ class _DisplayMenuState extends State<_DisplayMenu> {
     }
 
     if (_InControlCenter.of(context)) {
-      // YC: the control centre shows this menu as the sections people look for by name.
+      // YC: the control centre follows UU's sections and their order: 显示屏, 画质, 窗口, 声音,
+      // 安全, 外设, 工具, 更多, then full screen. The stock menus' entries are told apart by
+      // their translated label, so each lands where UU has it; one that is not placed by
+      // name stays reachable under 工具 or 更多 instead of disappearing.
       final isDefault = ffi.connType == ConnType.defaultConn;
+      String labelOf(Widget w) => w is Text ? (w.data ?? '') : '';
+      final rename = <String, String>{
+        translate('Mute'): '静音（不播放对方的声音）',
+        translate('Lock after session end'): '远程结束后，被控端自动锁屏',
+        translate('Show quality monitor'): '显示网络状态',
+        translate('View Mode'): '启用观看模式',
+        translate('Enable file copy and paste'): '允许复制粘贴文件',
+        translate('Disable clipboard'): '禁用剪贴板',
+        translate('Show displays as individual windows'): '每个显示屏单独开一个窗口',
+        translate('Use all my displays for the remote session'): '用我的全部显示屏显示',
+        translate('True color (4:4:4)'): '真彩色 4:4:4',
+        translate('Transfer file'): '文件传输',
+        translate('TCP tunneling'): '端口映射',
+        '${translate('Terminal')} (beta)': '终端',
+        translate('View camera'): '查看摄像头',
+        translate('Restart remote device'): '重启对方电脑',
+        translate('Insert Lock'): '锁定对方电脑',
+        translate('Insert Ctrl + Alt + Del'): '发送 Ctrl+Alt+Del',
+        translate('Refresh'): '刷新画面',
+        translate('Reset canvas'): '重置画面位置',
+        translate('OS Password'): '对方电脑的登录密码',
+        translate('Request Elevation'): '请求管理员权限',
+        translate('Switch Sides'): '反过来让对方控制我',
+        translate('Copy Fingerprint'): '复制连接指纹',
+        translate('Note'): '备注',
+        translate('Send clipboard keystrokes'): '把剪贴板内容当作键盘输入',
+      };
+      Widget relabel(Widget child) {
+        final to = rename[labelOf(child)];
+        return to == null ? child : Text(to);
+      }
+
+      const placedToggles = [
+        'Mute',
+        'Lock after session end',
+        'Show quality monitor',
+        'View Mode',
+        'Enable file copy and paste',
+        'Disable clipboard',
+        'Show displays as individual windows',
+        'Use all my displays for the remote session',
+        'True color (4:4:4)',
+      ];
+      // The on/off entries named by `keys`; with `others`, every one no section names.
+      Widget togglesNamed(List<String> keys, {bool others = false}) =>
+          futureBuilder(
+              future: toolbarDisplayToggle(context, id, ffi),
+              hasData: (data) {
+                final wanted = keys.map((k) => translate(k)).toSet();
+                final placed = placedToggles.map((k) => translate(k)).toSet();
+                final picked = (data as List<TToggleMenu>).where((e) {
+                  final l = labelOf(e.child);
+                  return others ? !placed.contains(l) : wanted.contains(l);
+                }).toList();
+                if (picked.isEmpty) return Offstage();
+                return Column(
+                    children: picked
+                        .map((e) => CkbMenuButton(
+                            value: e.value,
+                            onChanged: e.onChanged,
+                            child: relabel(e.child),
+                            ffi: ffi))
+                        .toList());
+              });
+
+      const placedControls = [
+        'OS Password',
+        'Request Elevation',
+        'Insert Lock',
+        'Insert Ctrl + Alt + Del',
+        'Send clipboard keystrokes',
+      ];
+      // The one-shot actions named by `keys`; with `others`, every one no section names.
+      List<Widget> controlsNamed(List<String> keys, {bool others = false}) {
+        final wanted = keys.map((k) => translate(k)).toSet();
+        final placed = placedControls.map((k) => translate(k)).toSet();
+        return toolbarControls(context, id, ffi)
+            .where((e) {
+              if (e.divider) return false;
+              final l = labelOf(e.child);
+              return others ? !placed.contains(l) : wanted.contains(l);
+            })
+            .map<Widget>((e) => MenuButton(
+                child: relabel(e.child),
+                onPressed: e.onPressed,
+                ffi: ffi,
+                trailingIcon: e.trailingIcon))
+            .toList();
+      }
+
+      List<Widget> privacyItems() {
+        final privacyModeState = PrivacyModeState.find(id);
+        if (!isDefault ||
+            !(pi.features.privacyMode || privacyModeState.isNotEmpty) ||
+            !(ffiModel.keyboard || privacyModeState.isNotEmpty)) {
+          return [];
+        }
+        final list = toolbarPrivacyMode(privacyModeState, context, id, ffi);
+        if (list.isEmpty) return [];
+        if (list.length == 1) {
+          return [
+            CkbMenuButton(
+                value: list[0].value,
+                onChanged: list[0].onChanged,
+                child: Text('被控端防窥模式'),
+                ffi: ffi)
+          ];
+        }
+        return [
+          _SubmenuButton(
+              ffi: widget.ffi,
+              child: Text('被控端防窥模式'),
+              menuChildren: list
+                  .map((e) => CkbMenuButton(
+                      value: e.value,
+                      onChanged: e.onChanged,
+                      child: e.child,
+                      ffi: ffi))
+                  .toList()),
+        ];
+      }
+
       group(String label, IconData icon,
               List<Widget> Function(_IconSubmenuButtonState) getter) =>
           _IconSubmenuButton(
@@ -1840,6 +1985,15 @@ class _DisplayMenuState extends State<_DisplayMenu> {
             color: _ToolbarTheme.blueColor,
             hoverColor: _ToolbarTheme.hoverBlueColor,
             menuChildrenGetter: getter,
+          );
+      // A row of the control centre that acts at once instead of opening a section.
+      entry(String label, IconData icon, VoidCallback onPressed) =>
+          _IconMenuButton(
+            icon: Icon(icon),
+            tooltip: label,
+            onPressed: onPressed,
+            color: _ToolbarTheme.blueColor,
+            hoverColor: _ToolbarTheme.hoverBlueColor,
           );
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -1860,22 +2014,29 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                           ffi: widget.ffi,
                           menuChildren:
                               getVirtualDisplayMenuChildren(ffi, id, null),
-                          child: Text(translate("Virtual display")),
+                          child: Text('虚拟显示屏'),
                         ),
+                      togglesNamed([
+                        'Show displays as individual windows',
+                        'Use all my displays for the remote session',
+                      ]),
                     ]),
+          if (isDefault && pi.displays.length > 1)
+            entry('切换下一个屏幕', Icons.screen_share_outlined,
+                () => _MonitorCycle(id, ffi).next()),
           group(
               '画质',
               Icons.hd_outlined,
               (_) => [
                     qualityPresets(),
                     Divider(),
-                    codec(),
-                    Divider(),
                     MenuButton(
-                        child: Text('改走中转线路重连'),
+                        child: Text('高速中转连接（卡顿时改走中转重连）'),
                         onPressed: () => ffi.ffiModel
                             .reconnect(ffi.dialogManager, ffi.sessionId, true),
                         ffi: ffi),
+                    codec(),
+                    togglesNamed(['True color (4:4:4)']),
                   ]),
           group(
               '窗口',
@@ -1892,28 +2053,67 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                         child: Text('窗口跟随对方屏幕比例'),
                         ffi: ffi),
                     _screenAdjustor.adjustWindow(context),
-                    Divider(),
-                    MenuButton(
-                        child: Text(
-                            stateGlobal.fullscreen.isTrue ? '退出全屏' : '进入全屏'),
-                        onPressed: () => widget
-                            .setFullscreen(stateGlobal.fullscreen.isFalse),
-                        ffi: ffi),
+                  ]),
+          group(
+              '声音',
+              Icons.volume_up_outlined,
+              (_) => [
+                    togglesNamed(['Mute']),
+                    if (!isWeb) _VoiceCallMenu(id: id, ffi: ffi),
+                  ]),
+          group(
+              '安全',
+              Icons.shield_outlined,
+              (_) => [
+                    togglesNamed(['Lock after session end']),
+                    ...controlsNamed(
+                        ['Insert Lock', 'OS Password', 'Request Elevation']),
+                    ...privacyItems(),
                   ]),
           if (isDefault)
-            // YC: keyboard and mouse together, as UU's 外设.
             group(
                 '外设',
                 Icons.keyboard_alt_outlined,
                 (_) => [
                       _KeyboardMenu(id: widget.id, ffi: widget.ffi),
-                      Divider(),
+                      ...controlsNamed([
+                        'Insert Ctrl + Alt + Del',
+                        'Send clipboard keystrokes',
+                      ]),
                       cursorToggles(),
+                      Divider(),
+                      togglesNamed([
+                        'Enable file copy and paste',
+                        'Disable clipboard',
+                      ]),
                     ]),
-          group('安全与更多', Icons.shield_outlined, (state) {
-            final all = menuChildrenGetter(state);
-            return all.sublist(all.indexWhere((w) => w is Divider) + 1);
-          }),
+          group(
+              '工具',
+              Icons.build_outlined,
+              (_) => [
+                    ...controlsNamed(const [], others: true),
+                    togglesNamed(['View Mode']),
+                    _ChatMenu(id: id, ffi: ffi),
+                    if (!isWeb) const _RecordMenu(),
+                  ]),
+          group(
+              '更多',
+              Icons.more_horiz_rounded,
+              (_) => [
+                    togglesNamed(['Show quality monitor']),
+                    CkbMenuButton(
+                        value: widget.state.pin,
+                        onChanged: (_) => widget.state.switchPin(),
+                        child: Text('固定工具栏'),
+                        ffi: ffi),
+                    togglesNamed(const [], others: true),
+                  ]),
+          entry(
+              stateGlobal.fullscreen.isTrue ? '退出全屏幕' : '进入全屏幕',
+              stateGlobal.fullscreen.isTrue
+                  ? Icons.fullscreen_exit_rounded
+                  : Icons.fullscreen_rounded,
+              () => widget.setFullscreen(stateGlobal.fullscreen.isFalse)),
         ],
       );
     }
@@ -3465,11 +3665,14 @@ class _ControlCenter extends StatefulWidget {
   final FFI ffi;
   final List<Widget> children;
   final bool compact;
+  // Full screen shows the trigger as a round ball floating over the picture.
+  final bool ball;
   const _ControlCenter(
       {Key? key,
       required this.ffi,
       required this.children,
-      this.compact = false})
+      this.compact = false,
+      this.ball = false})
       : super(key: key);
 
   @override
@@ -3481,38 +3684,67 @@ class _ControlCenterState extends State<_ControlCenter> {
 
   @override
   Widget build(BuildContext context) {
-    final h = widget.compact ? 26.0 : _ToolbarTheme.buttonSize;
+    final ball = widget.ball;
+    final h =
+        ball ? 38.0 : (widget.compact ? 26.0 : _ToolbarTheme.buttonSize);
+    final color =
+        hover ? _ToolbarTheme.hoverBlueColor : _ToolbarTheme.blueColor;
+    final face = ball
+        ? Ink(
+            width: h,
+            height: h,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: color.withOpacity(hover ? 1 : 0.85),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x66000000),
+                    blurRadius: 10,
+                    offset: Offset(0, 2))
+              ],
+            ),
+            child:
+                const Icon(Icons.tune_rounded, size: 18, color: Colors.white))
+        : Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            height: h,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(_ToolbarTheme.iconRadius),
+              color: color,
+            ),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.tune_rounded, size: 16, color: Colors.white),
+              SizedBox(width: 6),
+              Text('控制中心',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white)),
+            ]));
     final button = SizedBox(
         height: h,
+        width: ball ? h : null,
         child: SubmenuButton(
             menuStyle: _ToolbarTheme.defaultMenuStyle(context),
             style: _ToolbarTheme.defaultMenuButtonStyle,
             onHover: (value) => setState(() => hover = value),
-            child: Material(
-                type: MaterialType.transparency,
-                child: Ink(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    height: h,
-                    decoration: BoxDecoration(
-                      borderRadius:
-                          BorderRadius.circular(_ToolbarTheme.iconRadius),
-                      color: hover
-                          ? _ToolbarTheme.hoverBlueColor
-                          : _ToolbarTheme.blueColor,
-                    ),
-                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.tune_rounded, size: 16, color: Colors.white),
-                      SizedBox(width: 6),
-                      Text('控制中心',
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white)),
-                    ]))),
+            child: Material(type: MaterialType.transparency, child: face),
             menuChildren: widget.children
                 .map((e) => _buildPointerTrackWidget(
                     _InControlCenter(child: e), widget.ffi))
                 .toList()));
+    if (ball) {
+      // No bar behind the ball: only the circle shows over the remote picture.
+      return MenuBar(
+          style: const MenuStyle(
+            backgroundColor: MaterialStatePropertyAll(Colors.transparent),
+            shadowColor: MaterialStatePropertyAll(Colors.transparent),
+            surfaceTintColor: MaterialStatePropertyAll(Colors.transparent),
+            elevation: MaterialStatePropertyAll(0),
+            padding: MaterialStatePropertyAll(EdgeInsets.zero),
+          ),
+          children: [button]);
+    }
     return MenuBar(children: [
       button.marginSymmetric(
           horizontal: _ToolbarTheme.buttonHMargin,
@@ -3524,13 +3756,9 @@ class _ControlCenterState extends State<_ControlCenter> {
 List<Widget> _controlCenterItems(String id, FFI ffi, ToolbarState state,
         void Function(bool) setFullscreen) =>
     [
+      // Every section, tools and chat included, is laid out by the display menu.
       _DisplayMenu(
           id: id, ffi: ffi, state: state, setFullscreen: setFullscreen),
-      // The keyboard lives under 外设 in the display menu; camera sessions have none.
-      _ControlMenu(id: id, ffi: ffi, state: state),
-      _ChatMenu(id: id, ffi: ffi),
-      if (!isWeb) _VoiceCallMenu(id: id, ffi: ffi),
-      if (!isWeb) _RecordMenu(),
       Divider(),
       _CloseMenu(id: id, ffi: ffi),
     ];
