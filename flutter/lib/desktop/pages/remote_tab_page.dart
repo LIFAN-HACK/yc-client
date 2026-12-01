@@ -114,6 +114,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   @override
   void initState() {
     super.initState();
+    stateGlobal.barHeight = kYcSessionBarHeight;
 
     if (!_isScreenRectSet) {
       Future.delayed(Duration.zero, () {

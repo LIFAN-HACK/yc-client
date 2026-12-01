@@ -10,6 +10,8 @@ const int kMaxVirtualDisplayCount = 4;
 const int kAllVirtualDisplay = -1;
 
 const double kDesktopRemoteTabBarHeight = 28.0;
+// YC: height of the session window's own title bar (SessionTitleBar).
+const double kYcSessionBarHeight = 36.0;
 const int kInvalidWindowId = -1;
 const int kMainWindowId = 0;
 

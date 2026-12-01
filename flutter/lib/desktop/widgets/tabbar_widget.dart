@@ -528,7 +528,8 @@ class _DesktopTabState extends State<DesktopTab>
         if (stateGlobal.showTabBar.isTrue &&
             !(kUseCompatibleUiMode && isHideSingleItem())) {
           final showBottomDivider = _showTabBarBottomDivider(tabType);
-          final barHeight = widget.barBuilder != null ? 36.0 : _kTabBarHeight;
+          final barHeight =
+              widget.barBuilder != null ? kYcSessionBarHeight : _kTabBarHeight;
           return SizedBox(
             height: barHeight,
             child: Column(
