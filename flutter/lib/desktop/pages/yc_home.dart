@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
+import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/desktop/widgets/yc_snapshot.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -630,11 +631,63 @@ class _YcHomeState extends State<YcHome> {
                           );
                         })),
           ),
+          Obx(() {
+            final url = stateGlobal.updateUrl.value;
+            return url.isEmpty ? const SizedBox() : _updateBanner(url);
+          }),
           Container(height: 1, color: _C.line),
           _account(),
         ],
       ),
     );
+  }
+
+  /// A newer release is waiting. On Windows an installed client also installs it by itself
+  /// once no session is open; this row installs it now, and is the way in on a Mac.
+  Widget _updateBanner(String url) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: Material(
+        color: _C.raised,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => handleUpdate(url),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Row(children: [
+              const Icon(Icons.arrow_circle_up_rounded,
+                  size: 18, color: _C.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('有新版本 ${bind.mainGetNewVersion()}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: _C.text)),
+              ),
+              const Text('立即更新',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _C.accent)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Asks the server again. A newer release shows up as the banner above; the check itself
+  /// reports nothing back, so "nothing found" also covers a server that could not be reached.
+  Future<void> _checkUpdate() async {
+    showToast('正在检查更新…');
+    bind.mainGetSoftwareUpdateUrl();
+    await Future.delayed(const Duration(seconds: 6));
+    if (!mounted || stateGlobal.updateUrl.value.isNotEmpty) return;
+    final version = await bind.mainGetVersion();
+    showToast('没有发现新版本（当前 $version）');
   }
 
   OutlineInputBorder _searchBorder(Color c) => OutlineInputBorder(
@@ -728,10 +781,12 @@ class _YcHomeState extends State<YcHome> {
           items: {
             'settings': '设置',
             if (stopped.value) 'resume': '恢复本机被控' else 'pause': '暂停本机被控',
+            'update': '检查更新',
             'logout': '退出登录',
           },
           onSelected: (v) {
             if (v == 'settings') DesktopTabPage.onAddSetting();
+            if (v == 'update') _checkUpdate();
             if (v == 'resume') start_service(true);
             if (v == 'pause') start_service(false);
             if (v == 'logout') gFFI.userModel.logOut();

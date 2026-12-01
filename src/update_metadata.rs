@@ -27,12 +27,14 @@ const METADATA_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_ALGORITHM: &str = "ed25519";
 
+// YC: OpenDesk trusts only its own release key. The private half stays on the machine
+// that publishes builds and is never put on a server.
 const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
-    key_id: "2026-ed25519-main",
+    key_id: "opendesk-2026-1",
     algorithm: SIGNATURE_ALGORITHM,
     public_key: [
-        52, 214, 32, 65, 191, 134, 137, 75, 157, 74, 67, 221, 150, 161, 118, 215, 218, 35, 236,
-        156, 127, 120, 133, 156, 197, 141, 37, 22, 47, 106, 181, 177,
+        190, 167, 63, 46, 207, 64, 154, 187, 58, 202, 90, 109, 231, 249, 23, 79, 134, 22, 67, 56,
+        106, 135, 203, 123, 49, 192, 237, 206, 18, 66, 204, 123,
     ],
 }];
 
@@ -165,6 +167,36 @@ pub(crate) fn verify_update_metadata(
             expected_package_id: PUBLIC_UPDATE_PACKAGE_ID,
             artifact_url_policy,
             trusted_keys: TRUSTED_UPDATE_KEYS,
+        },
+    )
+}
+
+#[derive(Deserialize)]
+struct AnnouncedRelease {
+    version: String,
+    release_id: String,
+}
+
+/// YC: verifies the metadata of whichever release the server currently announces and
+/// returns the installer in it that fits `artifact`. The version and release id are read
+/// from the metadata itself; nothing in it is trusted until the signature check inside
+/// `verify_update_metadata` has passed.
+pub(crate) fn verify_latest_update_metadata(
+    metadata_bytes: &[u8],
+    signature_bytes: &[u8],
+    artifact_url_prefix: &str,
+    artifact: UpdateArtifactQuery<'_>,
+) -> ResultType<VerifiedUpdateArtifact> {
+    let release: AnnouncedRelease =
+        serde_json::from_slice(metadata_bytes).context("invalid update metadata JSON")?;
+    verify_update_metadata(
+        metadata_bytes,
+        signature_bytes,
+        UpdateMetadataRequirements {
+            expected_version: release.version.as_str(),
+            expected_release_id: release.release_id.as_str(),
+            expected_artifact_url_prefix: artifact_url_prefix,
+            artifact,
         },
     )
 }

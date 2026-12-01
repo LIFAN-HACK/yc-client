@@ -1072,9 +1072,7 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 }
 
 pub fn check_software_update() {
-    if is_custom_client() {
-        return;
-    }
+    // YC: OpenDesk counts as a custom client by name, but it has its own update source.
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
     if config::option2bool(keys::OPTION_ENABLE_CHECK_UPDATE, &opt) {
         std::thread::spawn(move || allow_err!(do_check_software_update()));
@@ -1187,10 +1185,52 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     Ok(())
 }
 
-// No need to check `danger_accept_invalid_cert` for now.
-// Because the url is always `https://api.rustdesk.com/version/latest`.
+/// YC: asks the team's own server (see `yc_update`) whether a newer release exists, and
+/// believes the answer only once its signature has been verified. Blocking; call it from a
+/// plain thread, never from inside an async runtime.
+pub fn do_check_software_update() -> hbb_common::ResultType<()> {
+    let result = yc_check_software_update();
+    if result.is_err() {
+        clear_software_update_url();
+    }
+    result
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn yc_check_software_update() -> hbb_common::ResultType<()> {
+    let artifact =
+        crate::yc_update::latest_artifact(crate::updater::current_update_artifact_query(false))?;
+    if get_version_number(&artifact.version) > get_version_number(crate::VERSION) {
+        let Some(url) = crate::yc_update::release_url(&artifact.version) else {
+            bail!("No update server");
+        };
+        #[cfg(feature = "flutter")]
+        {
+            let mut m = HashMap::new();
+            m.insert("name", "check_software_update_finish");
+            m.insert("url", &url);
+            if let Ok(data) = serde_json::to_string(&m) {
+                let _ = crate::flutter::push_global_event(crate::flutter::APP_TYPE_MAIN, data);
+            }
+        }
+        *SOFTWARE_UPDATE_URL.lock().unwrap() = url;
+    } else {
+        clear_software_update_url();
+    }
+    Ok(())
+}
+
+// Phones install from the download page; there is no in-app installer to feed.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn yc_check_software_update() -> hbb_common::ResultType<()> {
+    clear_software_update_url();
+    Ok(())
+}
+
+// The stock check against api.rustdesk.com, kept for reference; OpenDesk does not call it.
+#[allow(dead_code)]
 #[tokio::main(flavor = "current_thread")]
-pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+async fn do_check_software_update_upstream() -> hbb_common::ResultType<()> {
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();

@@ -202,6 +202,33 @@ IconData _toolbarCollapseIcon(_ToolbarEdge edge, bool isCollapsed) {
   }
 }
 
+/// YC: the core's base bitrate in kbps for a resolution, the same table as `base_bitrate`
+/// in libs/scrap, so that a quality percentage can be chosen for a target bitrate.
+int _ycBaseBitrate(int width, int height) {
+  const presets = [
+    [640 * 480, 400],
+    [800 * 600, 500],
+    [1024 * 768, 800],
+    [1280 * 720, 1000],
+    [1366 * 768, 1100],
+    [1440 * 900, 1300],
+    [1600 * 900, 1500],
+    [1920 * 1080, 2073],
+    [2048 * 1080, 2200],
+    [2560 * 1440, 3000],
+    [3440 * 1440, 4000],
+    [3840 * 2160, 5000],
+    [7680 * 4320, 12000],
+  ];
+  final pixels = width * height;
+  if (pixels <= 0) return 2073;
+  var nearest = presets[7];
+  for (final p in presets) {
+    if ((p[0] - pixels).abs() < (nearest[0] - pixels).abs()) nearest = p;
+  }
+  return (nearest[1] * pixels / nearest[0]).round().clamp(100, 100000).toInt();
+}
+
 class _ToolbarDockingOptions {
   _ToolbarDockingOptions({
     required this.edge,
@@ -1900,10 +1927,18 @@ class _DisplayMenuState extends State<_DisplayMenu> {
     );
   }
 
-  /// YC: named quality levels and frame rates in place of the stock quality radios and the
-  /// custom dialog. The levels map onto the core's own settings; none promises a bitrate.
+  /// YC: quality levels with a target bitrate each, and frame rates, in place of the stock
+  /// quality radios and the custom dialog. A level is a ceiling: the controlled side still
+  /// lowers the bitrate by itself while the link cannot carry it.
   qualityPresets() {
     final sessionId = ffi.sessionId;
+    // The core multiplies a per-resolution base bitrate by the quality percentage (50 is 1x).
+    final rect = ffi.ffiModel.rect;
+    final base = _ycBaseBitrate(
+        rect?.width.toInt() ?? 1920, rect?.height.toInt() ?? 1080);
+    int percentFor(int kbps) =>
+        (kbps * 50 / base).round().clamp(10, 2000).toInt();
+    const targets = {'best': 29000, 'high': 13500, 'mid': 7500, 'low': 2200};
     return futureBuilder(future: () async {
       final quality = await bind.sessionGetImageQuality(sessionId: sessionId);
       final custom =
@@ -1920,37 +1955,25 @@ class _DisplayMenuState extends State<_DisplayMenu> {
       final String quality = v[0];
       final int custom = v[1];
       final int fps = v[2];
-      String current;
-      if (quality == kRemoteImageQualityBest) {
-        current = 'best';
-      } else if (quality == kRemoteImageQualityLow) {
-        current = 'low';
-      } else if (quality == kRemoteImageQualityCustom) {
-        current = custom >= 70 ? 'high' : 'mid';
-      } else {
-        current = 'auto';
+      // The stock levels (balanced, best, low) all sit at or below the lowest level here.
+      String current = 'low';
+      if (quality == kRemoteImageQualityCustom) {
+        var nearest = 1 << 30;
+        targets.forEach((level, kbps) {
+          final distance = (percentFor(kbps) - custom).abs();
+          if (distance < nearest) {
+            nearest = distance;
+            current = level;
+          }
+        });
       }
       setLevel(String? level) async {
-        switch (level) {
-          case 'best':
-            await bind.sessionSetImageQuality(
-                sessionId: sessionId, value: kRemoteImageQualityBest);
-            break;
-          case 'high':
-          case 'mid':
-            await bind.sessionSetImageQuality(
-                sessionId: sessionId, value: kRemoteImageQualityCustom);
-            await bind.sessionSetCustomImageQuality(
-                sessionId: sessionId, value: level == 'high' ? 80 : 50);
-            break;
-          case 'low':
-            await bind.sessionSetImageQuality(
-                sessionId: sessionId, value: kRemoteImageQualityLow);
-            break;
-          default:
-            await bind.sessionSetImageQuality(
-                sessionId: sessionId, value: kRemoteImageQualityBalanced);
-        }
+        final kbps = targets[level];
+        if (kbps == null) return;
+        await bind.sessionSetImageQuality(
+            sessionId: sessionId, value: kRemoteImageQualityCustom);
+        await bind.sessionSetCustomImageQuality(
+            sessionId: sessionId, value: percentFor(kbps));
       }
 
       level(String value, String label) => RdoMenuButton<String>(
@@ -1970,11 +1993,10 @@ class _DisplayMenuState extends State<_DisplayMenu> {
           child: Text('$value 帧'),
           ffi: ffi);
       return Column(children: [
-        level('auto', '自动'),
-        level('best', '原画'),
-        level('high', '超清'),
-        level('mid', '高清'),
-        level('low', '流畅'),
+        level('best', '原画 30M'),
+        level('high', '超清 14M'),
+        level('mid', '高清 8M'),
+        level('low', '流畅 3M'),
         Divider(),
         rate(120),
         rate(90),

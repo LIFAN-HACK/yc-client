@@ -1,3 +1,6 @@
+// YC: the GitHub-release plumbing below is kept but unused; releases come from `yc_update`.
+#![allow(dead_code, unused_imports)]
+
 use crate::{
     common::{display_version_from_release_id, release_id_from_update_url},
     hbbs_http::create_http_client_with_url_strict,
@@ -104,6 +107,17 @@ pub(super) fn verified_update_artifact_from_release_page_url(
     update_url: &str,
     query: &UpdateArtifactQuery<'_>,
 ) -> ResultType<VerifiedUpdateArtifact> {
+    // YC: a release is whatever the team server's signed metadata announces right now.
+    if !crate::yc_update::is_release_url(update_url) {
+        bail!("Update URL is not an OpenDesk release URL: {}", update_url);
+    }
+    crate::yc_update::latest_artifact(*query)
+}
+
+fn github_update_artifact_from_release_page_url(
+    update_url: &str,
+    query: &UpdateArtifactQuery<'_>,
+) -> ResultType<VerifiedUpdateArtifact> {
     let release_id = release_id_from_update_url(update_url)?;
     let display_version = display_version_from_release_id(&release_id)?;
     let expected_artifact_url_prefix =
@@ -155,6 +169,16 @@ fn read_limited_response_bytes<R: Read>(
 }
 
 pub fn get_update_download_file_from_url(url: &str) -> Option<PathBuf> {
+    // YC: installers are taken only from the team server's download folder.
+    let prefix = crate::yc_update::download_prefix()?;
+    let filename = url.strip_prefix(prefix.as_str())?;
+    if !is_plain_update_filename(filename) {
+        return None;
+    }
+    Some(std::env::temp_dir().join(filename))
+}
+
+fn github_update_download_file_from_url(url: &str) -> Option<PathBuf> {
     let parsed = url::Url::parse(url).ok()?;
     // Check the raw prefix before Url normalizes default ports.
     if !url.starts_with("https://github.com/")
