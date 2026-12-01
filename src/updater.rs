@@ -84,8 +84,10 @@ static CONTROLLING_SESSION_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// Initial wait after startup before the first update check (30 seconds).
 pub const INITIAL_CHECK_DELAY: Duration = Duration::from_secs(30);
 
-/// One full day — default interval between update checks.
-pub const DUR_ONE_DAY: Duration = Duration::from_secs(60 * 60 * 24);
+/// YC: default interval between update checks. One small signed file from the team's own
+/// server, so hourly instead of upstream's once a day; a fix reaches every machine the same
+/// evening instead of the next day.
+pub const DUR_ONE_DAY: Duration = Duration::from_secs(60 * 60);
 
 /// Minimum interval between consecutive update checks (10 minutes).
 pub const MIN_INTERVAL: Duration = Duration::from_secs(60 * 10);
