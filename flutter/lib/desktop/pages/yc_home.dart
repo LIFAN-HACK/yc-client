@@ -283,11 +283,12 @@ class _YcHomeState extends State<YcHome> {
     showToast('已复制设备码');
   }
 
+  // Each connection card in the corner of the screen ends its own session. This used to
+  // stop and restart the background service to end them all; on Windows stopping removes
+  // the service and quits this window before the restart, which left the computer
+  // unreachable until someone resumed it by hand.
   Future<void> _disconnectAll() async {
-    await start_service(false);
-    await Future.delayed(const Duration(milliseconds: 1500));
-    await start_service(true);
-    showToast('已断开');
+    showToast('请在屏幕右下角的连接卡片上点“断开”');
   }
 
   Future<void> _rowMenu(YcDevice d, Offset at) async {

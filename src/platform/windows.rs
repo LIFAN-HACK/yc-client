@@ -1631,6 +1631,10 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
     if get_windows_installer_state(&installed_subkey)? == Some(true) {
         bail!("Cannot install the EXE package over an existing MSI installation");
     }
+    // YC: installing means this computer should be reachable. A "paused" flag left behind in
+    // the settings (stop-service = Y) made the installer skip the background service, and the
+    // freshly installed client then stayed offline.
+    Config::set_option("stop-service".into(), "".into());
     let uninstall_str = get_uninstall(false, false)?;
     let mut path = path.trim_end_matches('\\').to_owned();
     let (subkey, _path, start_menu, exe) = get_default_install_info();
