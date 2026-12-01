@@ -1135,7 +1135,6 @@ class _DevicePage extends StatelessWidget {
                           items: {
                             'rename': '重命名',
                             'copy': '复制设备码',
-                            if (canOpen) 'camera': '查看摄像头',
                             if (!isMe) 'pin': pinned ? '取消置顶' : '置顶',
                             if (!isMe) 'remove': '从账号移除',
                           },
@@ -1144,9 +1143,6 @@ class _DevicePage extends StatelessWidget {
                             if (v == 'pin') onPin();
                             if (v == 'copy') _copy();
                             if (v == 'remove') onRemove();
-                            if (v == 'camera') {
-                              connect(context, d.id, isViewCamera: true);
-                            }
                           },
                         ),
                       ),
@@ -1199,31 +1195,20 @@ class _DevicePage extends StatelessWidget {
                 ),
                 if (!isMe) ...[
                   const SizedBox(height: 16),
-                  Row(children: [
-                    _ActionChip(
-                        icon: Icons.folder_open_rounded,
-                        label: '文件传输',
-                        onTap: canOpen
-                            ? () => connect(context, d.id, isFileTransfer: true)
-                            : null),
-                    const SizedBox(width: 10),
-                    _ActionChip(
-                        icon: Icons.visibility_outlined,
-                        label: '观看模式',
-                        onTap: canOpen ? onView : null),
-                    const SizedBox(width: 10),
-                    _ActionChip(
-                        icon: Icons.terminal_rounded,
-                        label: '终端',
-                        onTap: canOpen
-                            ? () => connect(context, d.id, isTerminal: true)
-                            : null),
-                    const SizedBox(width: 10),
-                    _ActionChip(
-                        icon: Icons.restart_alt_rounded,
-                        label: '远程重启',
-                        onTap: canOpen ? onRestart : null),
-                  ]),
+                  _ToolBar(tools: {
+                    'file': _Tool('文件传输', Icons.folder_open_rounded,
+                        canOpen ? () => connect(context, d.id, isFileTransfer: true) : null),
+                    'view': _Tool('观看模式', Icons.visibility_outlined,
+                        canOpen ? onView : null),
+                    'terminal': _Tool('终端', Icons.terminal_rounded,
+                        canOpen ? () => connect(context, d.id, isTerminal: true) : null),
+                    'tunnel': _Tool('端口映射', Icons.swap_horiz_rounded,
+                        canOpen ? () => connect(context, d.id, isTcpTunneling: true) : null),
+                    'restart': _Tool('远程重启', Icons.restart_alt_rounded,
+                        canOpen ? onRestart : null),
+                    'camera': _Tool('查看摄像头', Icons.videocam_outlined,
+                        canOpen ? () => connect(context, d.id, isViewCamera: true) : null),
+                  }),
                 ],
                 const SizedBox(height: 16),
                 Row(children: [
@@ -1244,6 +1229,166 @@ class _DevicePage extends StatelessWidget {
         ),
       );
     });
+  }
+}
+
+class _Tool {
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+  const _Tool(this.label, this.icon, this.onTap);
+}
+
+/// The device page's actions: the first four in the user's order, and a grid button that
+/// lists all of them and lets the order be changed.
+class _ToolBar extends StatefulWidget {
+  final Map<String, _Tool> tools;
+  const _ToolBar({required this.tools});
+
+  @override
+  State<_ToolBar> createState() => _ToolBarState();
+}
+
+class _ToolBarState extends State<_ToolBar> {
+  static const _kOrder = 'yc-tool-order';
+  static const _shown = 4;
+
+  List<String> _order() {
+    final saved = bind
+        .mainGetLocalOption(key: _kOrder)
+        .split(',')
+        .where(widget.tools.containsKey)
+        .toList();
+    return [...saved, ...widget.tools.keys.where((k) => !saved.contains(k))];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = _order();
+    return Row(children: [
+      for (final k in order.take(_shown)) ...[
+        _ActionChip(
+            icon: widget.tools[k]!.icon,
+            label: widget.tools[k]!.label,
+            onTap: widget.tools[k]!.onTap),
+        const SizedBox(width: 10),
+      ],
+      Tooltip(
+        message: '更多工具',
+        waitDuration: const Duration(milliseconds: 500),
+        child: Material(
+          color: _C.panel,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: _C.line2)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            hoverColor: _C.raised,
+            onTap: _openAll,
+            child: const SizedBox(
+                width: 52,
+                height: 64,
+                child: Icon(Icons.grid_view_rounded, size: 19, color: _C.sub)),
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  Future<void> _openAll() async {
+    final order = _order();
+    var sorting = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Theme(
+        data: MyTheme.darkTheme,
+        child: StatefulBuilder(builder: (ctx, setLocal) {
+          row(String k, int i) {
+            final t = widget.tools[k]!;
+            final on = t.onTap != null || sorting;
+            return Padding(
+              key: ValueKey(k),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: _C.raised,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: sorting || t.onTap == null
+                      ? null
+                      : () {
+                          Navigator.of(ctx).pop();
+                          t.onTap!();
+                        },
+                  child: SizedBox(
+                    height: 46,
+                    child: Row(children: [
+                      const SizedBox(width: 14),
+                      Icon(t.icon, size: 18, color: on ? _C.accent : _C.dim),
+                      const SizedBox(width: 12),
+                      Expanded(
+                          child: Text(t.label,
+                              style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: on ? _C.text : _C.dim))),
+                      if (sorting)
+                        ReorderableDragStartListener(
+                            index: i,
+                            child: const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: Icon(Icons.drag_handle_rounded,
+                                    size: 18, color: _C.sub)))
+                      else
+                        const Padding(
+                            padding: EdgeInsets.only(right: 12),
+                            child: Icon(Icons.chevron_right_rounded,
+                                size: 18, color: _C.dim)),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return AlertDialog(
+            backgroundColor: _C.panel,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: _C.line)),
+            title: Text(sorting ? '调整顺序' : '更多工具',
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: _C.text)),
+            content: SizedBox(
+              width: 360,
+              height: widget.tools.length * 54.0,
+              child: ReorderableListView(
+                buildDefaultDragHandles: false,
+                onReorder: (from, to) => setLocal(() {
+                  if (to > from) to--;
+                  order.insert(to, order.removeAt(from));
+                }),
+                children: [
+                  for (var i = 0; i < order.length; i++) row(order[i], i)
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => setLocal(() => sorting = !sorting),
+                  child: Text(sorting ? '完成' : '调整顺序',
+                      style: const TextStyle(color: _C.sub))),
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('关闭', style: TextStyle(color: _C.text))),
+            ],
+          );
+        }),
+      ),
+    );
+    await bind.mainSetLocalOption(key: _kOrder, value: order.join(','));
+    if (mounted) setState(() {});
   }
 }
 
