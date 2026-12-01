@@ -13,6 +13,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/page_body.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
+import 'package:flutter_hbb/desktop/pages/yc_settings.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
@@ -129,7 +130,31 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   final RxBool _canBeBlocked = false.obs;
   Timer? _videoConnTimer;
 
+  // YC: the settings window shows our own four pages; the stock tabs are 高级设置. A link to
+  // a tab that has no counterpart there opens the stock tabs directly.
+  late final RxBool _advanced;
+
+  static YcSettingsTab? _ycTab(SettingsTabKey key) {
+    switch (key) {
+      case SettingsTabKey.general:
+        return YcSettingsTab.general;
+      case SettingsTabKey.safety:
+        return YcSettingsTab.security;
+      case SettingsTabKey.network:
+        return YcSettingsTab.network;
+      default:
+        return null;
+    }
+  }
+
+  void _close() {
+    try {
+      Get.find<DesktopTabController>().closeBy(kTabLabelSettingPage);
+    } catch (_) {}
+  }
+
   _DesktopSettingPageState(SettingsTabKey initialTabkey) {
+    _advanced = (_ycTab(initialTabkey) == null).obs;
     var initialIndex = DesktopSettingPage.tabKeys.indexOf(initialTabkey);
     if (initialIndex == -1) {
       initialIndex = 0;
@@ -281,7 +306,30 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
       backgroundColor: isDesktop && Get.isDarkMode
           ? const Color(0xFF121014)
           : Theme.of(context).colorScheme.background,
-      body: _buildBlock(
+      body: isDesktop
+          ? Obx(() => _advanced.value
+              ? _stock(context)
+              : _buildBlock(children: [
+                  Expanded(
+                    child: YcSettings(
+                      initial:
+                          _ycTab(widget.initialTabkey) ?? YcSettingsTab.general,
+                      onBack: _close,
+                      onAdvanced: () {
+                        // The page view starts over at its first page each time it is shown.
+                        selectedTab.value =
+                            DesktopSettingPage.tabKeys[controller.initialPage];
+                        _advanced.value = true;
+                      },
+                      onProxy: changeSocks5Proxy,
+                    ),
+                  ),
+                ]))
+          : _stock(context),
+    );
+  }
+
+  Widget _stock(BuildContext context) => _buildBlock(
         children: <Widget>[
           SizedBox(
             width: _kTabWidth,
@@ -304,9 +352,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
             ),
           )
         ],
-      ),
-    );
-  }
+      );
 
   Widget _header(BuildContext context) {
     if (isDesktop) {
@@ -318,13 +364,9 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
             tooltip: '返回',
             splashRadius: 18,
             icon: const Icon(Icons.arrow_back_rounded, size: 18),
-            onPressed: () {
-              try {
-                Get.find<DesktopTabController>().closeBy(kTabLabelSettingPage);
-              } catch (_) {}
-            },
+            onPressed: () => _advanced.value = false,
           ),
-          const Text('设置',
+          const Text('高级设置',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         ]),
       );
