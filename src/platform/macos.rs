@@ -1206,6 +1206,31 @@ fn verify_update_app_identity(installed: &Path, candidate: &Path) -> ResultType<
     Ok(())
 }
 
+// YC: releases are signed with one fixed certificate (yc-remote/deploy/sign-mac.sh); this is
+// its SHA-1. macOS ties screen recording and accessibility grants to it.
+const RELEASE_REQUIREMENT: &str = "-R=identifier \"com.opendesk.client\" and certificate leaf = H\"edabd2a38f8bf6c809a6a3d0653b1b46cec650de\"";
+
+fn verify_release_signature(app: &Path) -> ResultType<()> {
+    let output = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict", RELEASE_REQUIREMENT])
+        .arg(app)
+        .output()?;
+    if !output.status.success() {
+        bail!(
+            "{} does not carry the release signature: {}",
+            app.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
+pub fn verify_installed_signature() -> ResultType<()> {
+    let app_name = crate::get_app_name();
+    validate_install_app_name(&app_name)?;
+    verify_release_signature(Path::new(&format!("/Applications/{}.app", app_name)))
+}
+
 /// Performs a silent update from a DMG file without any osascript dialog.
 /// Must be called from a process running as root (e.g. the service binary).
 pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> ResultType<()> {
@@ -1240,6 +1265,9 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
     log::info!("[root-update] DMG extracted to {}", tmp_dir);
     validate_update_tree(Path::new(&src_app), None)?;
     verify_update_app_identity(Path::new(&app_bundle), Path::new(&src_app))?;
+    // YC: permissions follow the signature, so both sides must carry the same one.
+    verify_release_signature(Path::new(&app_bundle))?;
+    verify_release_signature(Path::new(&src_app))?;
 
     // Bind the downloaded asset to the version returned by the update
     // service before changing plists or executing anything from the staged

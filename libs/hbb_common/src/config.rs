@@ -72,11 +72,15 @@ lazy_static::lazy_static! {
     static ref KEY_PAIR: Mutex<Option<KeyPair>> = Default::default();
     static ref USER_DEFAULT_CONFIG: RwLock<(UserDefaultConfig, Instant)> = RwLock::new((UserDefaultConfig::load(), Instant::now()));
     pub static ref NEW_STORED_PEER_CONFIG: Mutex<HashSet<String>> = Default::default();
-    // YC: an installed client keeps itself up to date unless this is switched off.
-    pub static ref DEFAULT_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(HashMap::from([(
-        "allow-auto-update".to_owned(),
-        "Y".to_owned(),
-    )]));
+    // YC: an installed client keeps itself up to date unless this is switched off. On a Mac it
+    // is off until switched on: an update that cost the screen recording and accessibility
+    // grants would leave the computer uncontrollable with nobody there to grant them again.
+    pub static ref DEFAULT_SETTINGS: RwLock<HashMap<String, String>> =
+        RwLock::new(if cfg!(target_os = "macos") {
+            HashMap::new()
+        } else {
+            HashMap::from([("allow-auto-update".to_owned(), "Y".to_owned())])
+        });
     pub static ref OVERWRITE_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref DEFAULT_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref OVERWRITE_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();

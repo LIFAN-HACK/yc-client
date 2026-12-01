@@ -303,7 +303,8 @@ class _YcSettingsState extends State<YcSettings> {
   // ---------- pages ----------
 
   List<Widget> _general() {
-    final canUpdateSilently = isWindows && bind.mainIsInstalled();
+    final canUpdateSilently =
+        (isWindows || isMacOS) && bind.mainIsInstalled();
     return [
       _group([
         _option('控制别的电脑时保持唤醒', kOptionKeepAwakeDuringOutgoingSessions,
@@ -314,7 +315,9 @@ class _YcSettingsState extends State<YcSettings> {
       _group([
         if (canUpdateSilently)
           _option('自动更新', kOptionAllowAutoUpdate,
-              note: '没有远程连接时，自动换成新版本。'),
+              note: isMacOS
+                  ? '没有远程连接时，自动换成新版本。先手动更新一次，确认屏幕录制和辅助功能权限还在，再打开。'
+                  : '没有远程连接时，自动换成新版本。'),
         _option('启动时检查更新', kOptionEnableCheckUpdate, server: false),
         Obx(() {
           final url = stateGlobal.updateUrl.value;

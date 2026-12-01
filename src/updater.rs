@@ -521,8 +521,11 @@ pub fn check_update_as_root() -> ResultType<bool> {
         log::info!("[root-update] Auto update is disabled, skipping.");
         return Ok(false);
     }
-    if crate::is_custom_client() {
-        log::info!("[root-update] Custom client detected, skipping stock update.");
+    // YC: OpenDesk has its own update source, so being a custom client is no reason to skip.
+    // Without our fixed signature on the installed copy, macOS would treat the update as a
+    // different program and drop its permissions.
+    if let Err(e) = crate::platform::macos::verify_installed_signature() {
+        log::info!("[root-update] Installed app is not signed for silent updates: {}", e);
         return Ok(false);
     }
     // Clean up only old temp dirs from previous failed updates. The detached
